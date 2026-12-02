@@ -1,6 +1,6 @@
 import { Archive, ArchiveRestore, MoreHorizontal, Pencil, Pin, PinOff, Trash2 } from 'lucide-react';
 import type { Countdown } from './api';
-import { countdownNumber } from './presentation';
+import { countdownLabel, countdownNumber } from './presentation';
 import { useRef } from 'react';
 import { Popover } from '../../components/Popover';
 import { useMessages } from '../../i18n';
@@ -30,20 +30,7 @@ export function CountdownCard({
   const messages = useMessages();
   const locale = useAppLocale();
   const anchor = useRef<HTMLButtonElement>(null);
-  const date = new Intl.DateTimeFormat(locale, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(new Date(`${countdown.effectiveDate.slice(0, 10)}T12:00:00Z`));
-  const caption =
-    countdown.kind === 'today'
-      ? messages.countdownIsToday
-      : (countdown.kind === 'until' ? messages.countdownUntil : messages.countdownSince).replace(
-          '{date}',
-          date,
-        );
+  const caption = countdownLabel(countdown.kind, countdown.days, countdown.effectiveDate, locale);
   return (
     <article
       className={`countdown-card${countdown.pinned ? ' is-pinned' : ''}`}

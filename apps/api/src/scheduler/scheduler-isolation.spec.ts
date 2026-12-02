@@ -51,7 +51,11 @@ function fakePrisma(calls: Calls, overrides: Record<string, () => Promise<unknow
   });
 }
 
-function scheduler(prisma: unknown, googleSync: Record<string, unknown> = {}): SchedulerService {
+function scheduler(
+  prisma: unknown,
+  googleSync: Record<string, unknown> = {},
+  countdowns: Record<string, unknown> = {},
+): SchedulerService {
   const ok = (): Promise<void> => Promise.resolve();
   return new SchedulerService(
     prisma as never,
@@ -60,6 +64,7 @@ function scheduler(prisma: unknown, googleSync: Record<string, unknown> = {}): S
     { syncDue: ok, renewWatches: ok, ...googleSync } as never,
     { syncIcalDue: ok } as never,
     { shutdownReminder: () => Promise.resolve(null) } as never,
+    { archiveExpired: () => Promise.resolve(0), ...countdowns } as never,
   );
 }
 
@@ -71,6 +76,15 @@ function jobsLogged(spy: ReturnType<typeof vi.spyOn>): string[] {
 }
 
 describe('scheduler tick isolation', () => {
+  it('#222: each tick archives expired countdowns before the rest of the pass', async () => {
+    const archiveExpired = vi.fn().mockResolvedValue(1);
+    const now = new Date('2026-12-02T12:00:00.000Z');
+    const service = scheduler(fakePrisma(new Map()), {}, { archiveExpired });
+    await service.run(now, true);
+    expect(archiveExpired).toHaveBeenCalledTimes(1);
+    expect(archiveExpired).toHaveBeenCalledWith(now);
+  });
+
   it('CA-07: a failing phase is logged and the rest of the tick still runs', async () => {
     const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     const calls: Calls = new Map();

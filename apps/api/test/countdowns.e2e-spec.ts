@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
+import { calendarDate } from '@reflexionia/domain';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { configureApp } from '../src/configure-app.js';
 import { loadRootEnv } from '../src/load-env.js';
+import { CountdownsService } from '../src/modules/countdowns/countdowns.service.js';
 
 loadRootEnv();
 process.env.AUTH_MODE = 'dev';
@@ -92,5 +94,115 @@ describe('RF-2431/2440 countdown API parity', () => {
       .set(headers)
       .expect(200);
     expect(restored.body).toMatchObject({ id: ids[2], emoji: '✈️', pinned: true });
+  });
+
+  it('#222: archives a non-repeating countdown after its date and does not loop on unarchive', async () => {
+    const server = app.getHttpServer() as Parameters<typeof request>[0];
+    const headers = { 'X-Dev-User-Email': email };
+    const today = calendarDate(new Date().toISOString(), 'Europe/Madrid');
+    if (today === null) throw new Error('timezone');
+    const post = (body: Record<string, unknown>) =>
+      request(server)
+        .post('/api/v1/countdowns')
+        .set(headers)
+        .set('Idempotency-Key', randomUUID())
+        .send(body);
+    const titles = async (archived: boolean): Promise<string[]> => {
+      const listed = await request(server)
+        .get('/api/v1/countdowns')
+        .query({ archived })
+        .set(headers)
+        .expect(200);
+      return (listed.body.items as { title: string }[]).map((item) => item.title);
+    };
+    const onTheDay = await post({ title: 'Hoy mismo', target_date: today }).expect(201);
+    expect(onTheDay.body.archived_at).toBeNull();
+    expect(await titles(false)).toContain('Hoy mismo');
+
+    const expired = await post({
+      title: 'Viene Primo Carlos',
+      target_date: '2026-11-13',
+      notes: 'casa',
+    }).expect(201);
+    expect(expired.body.archived_at).not.toBeNull();
+    expect(expired.body).toMatchObject({
+      title: 'Viene Primo Carlos',
+      target_date: '2026-11-13',
+      notes: 'casa',
+    });
+    expect(await titles(false)).not.toContain('Viene Primo Carlos');
+    expect(await titles(true)).toContain('Viene Primo Carlos');
+
+    const restored = await request(server)
+      .post(`/api/v1/countdowns/${expired.body.id}/unarchive`)
+      .set(headers)
+      .expect(200);
+    expect(restored.body).toMatchObject({
+      title: 'Viene Primo Carlos',
+      target_date: '2026-11-13',
+      notes: 'casa',
+      archived_at: null,
+    });
+    const countdowns = app.get(CountdownsService);
+    await countdowns.archiveExpired(new Date());
+    expect(await titles(false)).toContain('Viene Primo Carlos');
+    expect(await titles(true)).not.toContain('Viene Primo Carlos');
+
+    const renamed = await request(server)
+      .patch(`/api/v1/countdowns/${expired.body.id}`)
+      .set(headers)
+      .send({ title: 'Primo Carlos sigue' })
+      .expect(200);
+    expect(renamed.body.archived_at).toBeNull();
+    expect(renamed.body.notes).toBe('casa');
+
+    const moved = await request(server)
+      .patch(`/api/v1/countdowns/${expired.body.id}`)
+      .set(headers)
+      .send({ target_date: '2020-02-02' })
+      .expect(200);
+    expect(moved.body.archived_at).not.toBeNull();
+    expect(moved.body.target_date).toBe('2020-02-02');
+    expect(moved.body.notes).toBe('casa');
+
+    const yearly = await post({
+      title: 'Cada año',
+      target_date: '2020-01-01',
+      repeat_rule: 'yearly',
+    }).expect(201);
+    const birthday = await post({
+      title: 'Cumpleaños antiguo',
+      target_date: '2020-01-01',
+      type: 'birthday',
+      repeat_rule: 'none',
+    }).expect(201);
+    expect(yearly.body.archived_at).toBeNull();
+    expect(birthday.body.archived_at).toBeNull();
+    await countdowns.archiveExpired(new Date());
+    expect(await titles(false)).toEqual(expect.arrayContaining(['Cada año', 'Cumpleaños antiguo']));
+
+    const owner = await prisma.user.findUniqueOrThrow({ where: { email } });
+    const legacy = await prisma.countdown.create({
+      data: {
+        ownerId: owner.id,
+        title: 'Ya vencida en la base',
+        targetDate: new Date('2026-11-13T00:00:00.000Z'),
+        notes: 'sin pérdida',
+      },
+    });
+    await countdowns.archiveExpired(new Date());
+    const stored = await prisma.countdown.findUniqueOrThrow({ where: { id: legacy.id } });
+    expect(stored.archivedAt).not.toBeNull();
+    expect(stored.deletedAt).toBeNull();
+    expect(stored.title).toBe('Ya vencida en la base');
+    expect(stored.notes).toBe('sin pérdida');
+    expect(stored.targetDate.toISOString().slice(0, 10)).toBe('2026-11-13');
+    expect(await titles(true)).toContain('Ya vencida en la base');
+    await request(server)
+      .post(`/api/v1/countdowns/${legacy.id}/unarchive`)
+      .set(headers)
+      .expect(200);
+    await countdowns.archiveExpired(new Date());
+    expect(await titles(false)).toContain('Ya vencida en la base');
   });
 });

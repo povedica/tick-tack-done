@@ -79,8 +79,11 @@ export {
   COUNTDOWN_DAY_MODES,
   COUNTDOWN_REPEATS,
   COUNTDOWN_TYPES,
+  autoArchiveWaiverForUnarchive,
   countdownDaysLabel,
+  countdownExpiresWithoutRepeat,
   nextCountdownOccurrence,
+  shouldAutoArchiveCountdown,
 } from './countdowns/countdowns';
 export type {
   CountdownCalculationInput,
@@ -88,6 +91,7 @@ export type {
   CountdownDayMode,
   CountdownKind,
   CountdownRepeat,
+  CountdownType,
 } from './countdowns/countdowns';
 
 export {

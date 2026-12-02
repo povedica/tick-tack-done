@@ -289,17 +289,26 @@
   display: grid;
   gap: 0.35rem;
 }
-.countdown-date-trigger {
+.countdown-date-entry {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  min-height: 44px;
-  padding: 0.65rem;
+  gap: 0.35rem;
+}
+.countdown-date-entry input {
+  flex: 1;
+  min-width: 0;
+}
+.countdown-date-trigger {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  text-align: left;
 }
 .countdown-type-chips,
 .countdown-swatches {

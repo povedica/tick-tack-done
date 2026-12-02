@@ -34,6 +34,7 @@ import { EventRecorder } from '../events/event-recorder.js';
 import { asJson } from '../http/json.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CalendarService } from '../modules/calendar/calendar.service.js';
+import { CountdownsService } from '../modules/countdowns/countdowns.service.js';
 import { DayClosingService } from '../modules/planning/day-closing.service.js';
 import { GoogleSyncService } from '../modules/calendar/google-sync.service.js';
 import { lockRecurrenceSeries } from '../prisma/series-lock.js';
@@ -74,6 +75,7 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
     @Inject(GoogleSyncService) private readonly googleSync: GoogleSyncService,
     @Inject(CalendarService) private readonly calendars: CalendarService,
     @Inject(DayClosingService) private readonly closing: DayClosingService,
+    @Inject(CountdownsService) private readonly countdowns: CountdownsService,
   ) {}
 
   onModuleInit(): void {
@@ -126,6 +128,7 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
     await phase('digests', undefined, () => this.enqueueDigests(now, catchUp));
     await phase('shutdown-digests', undefined, () => this.enqueueShutdownDigests(now, catchUp));
     await phase('habit-reminders', undefined, () => this.enqueueHabitReminders(now, catchUp));
+    await phase('countdown-expiry', 0, () => this.countdowns.archiveExpired(now));
     await phase('countdown-reminders', undefined, () =>
       this.enqueueCountdownReminders(now, catchUp),
     );
