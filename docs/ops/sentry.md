@@ -169,7 +169,7 @@ Hacerla en staging, con el `release` desplegado, y guardar el id del evento. No 
 
 - Las releases son `ttd-api@<versión>+<sha7>` y `ttd-web@<versión>+<sha7>`, con la etiqueta `deploy_sha`.
 - `DEPLOY_SHA` es el SHA del despliegue y se lee al arrancar el proceso. Cuando el deploy lo define, `deploy.sh` recrea la API y la web, así que los dos publican el mismo `deploy_sha` (7 hex) aunque solo haya cambiado una imagen. Si llega vacío, cada uno usa el `GIT_COMMIT` de su imagen.
-- Web: el contenedor recibe `DEPLOY_SHA`. Al arrancar, `40-deploy-sha.sh` escribe `/tmp/deploy-sha.js` (`window.__DEPLOY_SHA__`, solo hex) y nginx lo sirve en `/deploy-sha.js`. El cliente recorta a 7 hex igual que la API.
+- Web: el release es `ttd-web@<versión>+<sha7>` del `GIT_COMMIT` de la imagen (`__APP_COMMIT__`), el mismo nombre con el que `images.yml` sube los mapas. El contenedor recibe `DEPLOY_SHA`. Al arrancar, `40-deploy-sha.sh` escribe `/tmp/deploy-sha.js` (`window.__DEPLOY_SHA__`, solo hex) y nginx lo sirve en `/deploy-sha.js`. Esa variable solo alimenta la etiqueta `deploy_sha`. Si llega vacía, la etiqueta usa el commit de la imagen.
 - Web:
   - Con token, la imagen se construye con mapas `hidden`.
   - `apps/web/scripts/split-sourcemaps.mjs` los saca a la etapa `sourcemaps` y rompe el build si queda un `.map` o un `sourceMappingURL` servible. nginx también devuelve 404 a los `.map`.

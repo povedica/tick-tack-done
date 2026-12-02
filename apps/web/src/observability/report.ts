@@ -13,13 +13,14 @@ export function reporterConfig(): ReporterConfig | null {
   const dsn = import.meta.env.VITE_SENTRY_DSN?.trim() ?? '';
   if (dsn.length === 0) return null;
   const version = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0';
-  const sha = deploySha();
   const environment = import.meta.env.VITE_SENTRY_ENVIRONMENT?.trim() ?? '';
   return {
     dsn,
     environment: environment.length > 0 ? environment : 'development',
-    release: `ttd-web@${version}+${sha}`,
-    deploySha: sha,
+    // The release matches the source maps (`GIT_COMMIT` of the web image).
+    // `deploy_sha` is the deployment, and it can differ when only one image changes.
+    release: `ttd-web@${version}+${imageSha()}`,
+    deploySha: deploySha(),
   };
 }
 
@@ -66,9 +67,15 @@ export function installErrorReporting(): () => void {
   };
 }
 
+/** Image commit baked at build time. Source maps are uploaded under this suffix. */
+function imageSha(): string {
+  const commit = typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : undefined;
+  return sha7(commit);
+}
+
 /**
- * Same value and tag name as the API (`deploy_sha`): the deployment SHA when the
- * entrypoint published it, otherwise the build commit. `sha7` matches the API.
+ * Same tag as the API (`deploy_sha`): the deployment SHA when the entrypoint
+ * published it, otherwise the image commit. It does not rename the release.
  */
 export function deploySha(): string {
   const runtime = (globalThis as { __DEPLOY_SHA__?: unknown }).__DEPLOY_SHA__;
@@ -76,8 +83,7 @@ export function deploySha(): string {
     const published = sha7(runtime);
     if (published !== 'unknown') return published;
   }
-  const commit = typeof __APP_COMMIT__ === 'string' ? __APP_COMMIT__ : undefined;
-  return sha7(commit);
+  return imageSha();
 }
 
 function sha7(value: string | undefined): string {
