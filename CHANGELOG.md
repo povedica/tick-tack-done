@@ -2,13 +2,40 @@
 
 Cómo se numera una release: [docs/VERSIONADO.md](docs/VERSIONADO.md).
 
-## 0.3.0 (25 de noviembre de 2026)
+## 0.3.0 (2 de diciembre de 2026)
 
-Release anterior a producción, desde `v0.2.0` (10 de noviembre de 2026).
-Sube el minor porque hay funciones nuevas. La etiqueta `v0.3.0` no forma parte
-de este cambio: la crea Pablo sobre el commit de `main` que se despliegue.
+Release a producción, desde `v0.2.0` (10 de noviembre de 2026).
+Sube el minor porque hay funciones nuevas. Cubre lo acumulado en `main`
+desde esa etiqueta, diagnóstico de errores incluido.
+La etiqueta `v0.3.0` no forma parte de este cambio: la crea Pablo sobre el
+commit de `main` que se despliegue.
 
 ### Novedades
+
+#### Diagnóstico de errores ([#210](https://github.com/povedica/tick-tack-done/pull/210), [#211](https://github.com/povedica/tick-tack-done/pull/211), [#212](https://github.com/povedica/tick-tack-done/pull/212), [#213](https://github.com/povedica/tick-tack-done/pull/213), [#215](https://github.com/povedica/tick-tack-done/pull/215), [#216](https://github.com/povedica/tick-tack-done/pull/216), [#219](https://github.com/povedica/tick-tack-done/pull/219))
+
+- La API y la PWA envían los errores a Sentry (Functional Software, Inc.,
+  datos en la UE) para ver qué se ha roto. No hay reproducción de sesión,
+  trazas de rendimiento ni el texto de las tareas. Entra en esta versión,
+  en staging y en producción.
+- Hace falta el DSN. En la API, además, `SENTRY_ENABLED=true`. Las pruebas
+  automáticas no envían nada.
+- La API avisa de un fallo de servidor. Un 4xx y el health check no generan
+  evento. Del usuario solo sale el id. No se envían el correo, la IP, las
+  cookies, las cabeceras, el cuerpo, la consulta, los títulos ni los tokens.
+- Si una fase del planificador falla, las demás siguen y el fallo queda
+  registrado. El monitor `scheduler-tick` avisa si el ciclo deja de ir bien.
+  Un trabajo en cola solo avisa en el último intento. Un fallo interno del
+  MCP también; un error de permisos o de validación, no.
+- La PWA manda el error al túnel del propio sitio
+  (`/api/v1/sentry-tunnel`). Sin red se descarta. Los mapas de código no se
+  publican con la página: sirven para leer la traza y no están en la imagen.
+- La política de privacidad, en español y en inglés, lo cuenta en
+  «Diagnóstico de errores»: id seudónimo, sin correo ni contenido, retención
+  de 30 días.
+- El ensayo de staging lo hace el propio despliegue y, en la web,
+  `?sentry-smoke`. En producción es un mensaje de nivel info, una sola vez,
+  y lo lanza Pablo dentro del contenedor de la API.
 
 #### Extensión de Raycast ([#201](https://github.com/povedica/tick-tack-done/pull/201))
 
@@ -104,6 +131,10 @@ private, no-cache` y `Vary: Cookie, Authorization` solo en `/calendar/*`.
 - Un push a `main` despliega solo staging. Producción sale de un fast-forward
   a la rama `production`, con preflight y aprobación
   ([#168](https://github.com/povedica/tick-tack-done/pull/168)).
+- El release de la web en Sentry es el commit de la imagen
+  (`ttd-web@<versión>+<sha7>`), el mismo con el que se archivan los mapas.
+  La etiqueta `deploy_sha` es el SHA del despliegue, el mismo en la API y
+  en la web ([#219](https://github.com/povedica/tick-tack-done/pull/219)).
 
 ### Correcciones
 
@@ -149,6 +180,10 @@ private, no-cache` y `Vary: Cookie, Authorization` solo en `/calendar/*`.
 
 ### Seguridad
 
+- El diagnóstico de errores reconstruye cada evento con una lista blanca y
+  enmascara correos, tokens y rutas antes de enviarlo
+  ([#211](https://github.com/povedica/tick-tack-done/pull/211),
+  [#213](https://github.com/povedica/tick-tack-done/pull/213)).
 - Esta release no cierra el aviso de `effect` que llega por Prisma
   (`GHSA-7589-6fvf-x4pw`). Sigue igual que en `v0.2.0`.
 
@@ -188,6 +223,15 @@ private, no-cache` y `Vary: Cookie, Authorization` solo en `/calendar/*`.
   ([#164](https://github.com/povedica/tick-tack-done/pull/164)).
   Son herramientas de build y de CI. Las PRs de Dependabot aún abiertas el
   25 de noviembre (vitest 4, bullmq 6, web-push 4 y otras) no entran aquí.
+- El runbook del diagnóstico de errores está en `docs/ops/sentry.md`:
+  variables, interruptores, cuota del plan gratuito y el humo
+  ([#216](https://github.com/povedica/tick-tack-done/pull/216)).
+  Sin el token de Sentry no se suben mapas ni se marca el deploy, y ni
+  Images ni Deploy fallan por eso
+  ([#215](https://github.com/povedica/tick-tack-done/pull/215)).
+- La issue [#209](https://github.com/povedica/tick-tack-done/issues/209)
+  sigue abierta para el p95 y las revisiones de 24 h y 7 días. El
+  diagnóstico de errores entra igual en esta release.
 
 ### Base de datos y pasos manuales
 
@@ -211,6 +255,9 @@ entorno, antes de dar por bueno el calendario nuevo.
 
 No hay otro cambio incompatible de API. Los endpoints de resumen y rango son
 nuevos. El calendario público sigue leyendo el camino anterior.
+
+El diagnóstico de errores no añade migraciones ni SQL manual. El túnel
+`POST /api/v1/sentry-tunnel` es nuevo y no exige sesión.
 
 ## 0.2.0 (10 de noviembre de 2026)
 
