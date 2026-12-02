@@ -271,49 +271,50 @@ export function CountdownDialog({
         </div>
         <div className="countdown-date-field">
           <span>{messages.countdownDateField}</span>
-          <button
-            type="button"
-            ref={dateAnchor}
-            className="countdown-date-trigger"
-            aria-label={messages.countdownOpenCalendar}
-            aria-expanded={picker === 'date'}
-            onClick={() => {
-              setPicker(picker === 'date' ? null : 'date');
-            }}
-          >
-            <CalendarDays size={18} />
-            {dateText || messages.countdownDatePlaceholder}
-          </button>
-          <DatePopover
-            open={picker === 'date'}
-            anchor={dateAnchor}
-            mode="date-only"
-            timeZone="UTC"
-            value={calendarValue}
-            onClose={() => {
-              setPicker(null);
-            }}
-            onApply={(next) => {
-              const day = next.dueDate?.slice(0, 10) ?? '';
-              setDraft((current) => ({ ...current, targetDate: day }));
-              setDateText(formatCountdownDay(day, locale));
-              setPicker(null);
-            }}
-          />
-          <input
-            type="text"
-            aria-label={messages.countdownDateField}
-            placeholder={messages.countdownDatePlaceholder}
-            value={dateText}
-            required
-            aria-invalid={dateText.length > 0 && draft.targetDate.length === 0}
-            onChange={(event) => {
-              const text = event.target.value;
-              const iso = parseCountdownDay(text, locale);
-              setDateText(text);
-              setDraft({ ...draft, targetDate: iso ?? '' });
-            }}
-          />
+          <div className="countdown-date-entry">
+            <input
+              type="text"
+              aria-label={messages.countdownDateField}
+              placeholder={messages.countdownDatePlaceholder}
+              value={dateText}
+              required
+              aria-invalid={dateText.length > 0 && draft.targetDate.length === 0}
+              onChange={(event) => {
+                const text = event.target.value;
+                const iso = parseCountdownDay(text, locale);
+                setDateText(text);
+                setDraft({ ...draft, targetDate: iso ?? '' });
+              }}
+            />
+            <button
+              type="button"
+              ref={dateAnchor}
+              className="countdown-date-trigger"
+              aria-label={messages.countdownOpenCalendar}
+              aria-expanded={picker === 'date'}
+              onClick={() => {
+                setPicker(picker === 'date' ? null : 'date');
+              }}
+            >
+              <CalendarDays size={18} />
+            </button>
+            <DatePopover
+              open={picker === 'date'}
+              anchor={dateAnchor}
+              mode="date-only"
+              timeZone="UTC"
+              value={calendarValue}
+              onClose={() => {
+                setPicker(null);
+              }}
+              onApply={(next) => {
+                const day = next.dueDate?.slice(0, 10) ?? '';
+                setDraft((current) => ({ ...current, targetDate: day }));
+                setDateText(formatCountdownDay(day, locale));
+                setPicker(null);
+              }}
+            />
+          </div>
         </div>
         <fieldset className="countdown-type-chips">
           <legend>{messages.countdownTypeField}</legend>

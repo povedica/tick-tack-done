@@ -2,6 +2,26 @@
 
 Cómo se numera una release: [docs/VERSIONADO.md](docs/VERSIONADO.md).
 
+## Sin publicar
+
+### Correcciones
+
+#### Cuentas atrás sin repetición ([#222](https://github.com/povedica/tick-tack-done/issues/222))
+
+- Una cuenta atrás sin repetición se archiva sola el día siguiente a su fecha,
+  en la zona horaria del usuario. El día de la fecha sigue en Activos. Las
+  que se repiten, y los cumpleaños, aniversarios y festivos, no se archivan.
+- Desarchivar una ya vencida la deja en Activos. No vuelve a archivarse sola
+  mientras no cambie la fecha. Si la fecha cambia, el archivo automático
+  vuelve a contar para la fecha nueva. No se borra título, fecha, notas ni
+  recordatorios.
+- No hay migración de datos. La columna `auto_archive_waived_date` es
+  nullable y no reescribe filas. Las ya vencidas las archiva el planificador
+  al arrancar; solo pone `archived_at`. El `down.sql` quita la columna y no
+  borra cuentas.
+- El diálogo de edición muestra la fecha una sola vez. La tarjeta dice
+  «Faltan N días» o «Han pasado N días».
+
 ## 0.3.0 (2 de diciembre de 2026)
 
 Release a producción, desde `v0.2.0` (10 de noviembre de 2026).

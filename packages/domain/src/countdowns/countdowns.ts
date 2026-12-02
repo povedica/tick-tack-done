@@ -19,6 +19,7 @@ export const COUNTDOWN_COLORS = [
 
 export type CountdownRepeat = (typeof COUNTDOWN_REPEATS)[number];
 export type CountdownDayMode = (typeof COUNTDOWN_DAY_MODES)[number];
+export type CountdownType = (typeof COUNTDOWN_TYPES)[number];
 export type CountdownKind = 'until' | 'since' | 'today';
 
 export interface CountdownCalculationInput {
@@ -83,6 +84,50 @@ export function nextCountdownOccurrence(
       );
     }
   }
+}
+
+/**
+ * A non-repeating countdown (type `countdown`) whose civil target date is
+ * already in the past. The target day itself stays active (`today`).
+ * Birthdays, anniversaries, holidays and any repeat rule are excluded.
+ */
+export function countdownExpiresWithoutRepeat(input: {
+  readonly type: CountdownType;
+  readonly repeatRule: CountdownRepeat;
+  readonly targetDate: string;
+  readonly today: string;
+}): boolean {
+  assertDate(input.targetDate);
+  assertDate(input.today);
+  return (
+    input.type === 'countdown' && input.repeatRule === 'none' && input.targetDate < input.today
+  );
+}
+
+/**
+ * Same rule as {@link countdownExpiresWithoutRepeat}, except a date the user
+ * unarchived on purpose. The waiver matches the target date: changing the
+ * date makes the countdown eligible again. It does not loop on its own.
+ */
+export function shouldAutoArchiveCountdown(input: {
+  readonly type: CountdownType;
+  readonly repeatRule: CountdownRepeat;
+  readonly targetDate: string;
+  readonly today: string;
+  readonly waivedTargetDate: string | null;
+}): boolean {
+  if (input.waivedTargetDate !== null) assertDate(input.waivedTargetDate);
+  return countdownExpiresWithoutRepeat(input) && input.waivedTargetDate !== input.targetDate;
+}
+
+/** Date to remember when the user unarchives, or null when auto-archive still applies later. */
+export function autoArchiveWaiverForUnarchive(input: {
+  readonly type: CountdownType;
+  readonly repeatRule: CountdownRepeat;
+  readonly targetDate: string;
+  readonly today: string;
+}): string | null {
+  return countdownExpiresWithoutRepeat(input) ? input.targetDate : null;
 }
 
 export function countdownDaysLabel(

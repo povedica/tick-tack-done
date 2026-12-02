@@ -407,7 +407,7 @@ test('BKL-058 RF-2451/2454: English presentation and menu', async ({ page }) => 
   });
   await page.goto('/countdowns');
   await expect(page.getByText('days', { exact: true })).toBeVisible();
-  await expect(page.locator('.countdown-card p')).toHaveText('until Fri, Jan 1, 2027');
+  await expect(page.locator('.countdown-card p')).toHaveText('74 days left · Jan 1, 2027');
   await page.locator('.countdown-actions button').click();
   for (const name of ['Edit', 'Pin', 'Archive', 'Delete'])
     await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();

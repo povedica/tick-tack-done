@@ -1,7 +1,14 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { type Countdown, type CountdownReminder } from '@prisma/client';
-import { calendarDate, countdownDaysLabel, COUNTDOWN_COLORS } from '@reflexionia/domain';
-import { actorOf, type AuthUser } from '../../auth/auth-user.js';
+import {
+  autoArchiveWaiverForUnarchive,
+  calendarDate,
+  countdownDaysLabel,
+  countdownExpiresWithoutRepeat,
+  shouldAutoArchiveCountdown,
+  COUNTDOWN_COLORS,
+} from '@reflexionia/domain';
+import { actorOf, type AuthUser, type EventActor } from '../../auth/auth-user.js';
 import { DomainEvent } from '../../events/domain-events.js';
 import { EventRecorder } from '../../events/event-recorder.js';
 import { DomainException } from '../../http/domain.exception.js';
@@ -113,6 +120,25 @@ export class CountdownsService {
       }
       if (dto.reminders !== undefined)
         await tx.countdownReminder.deleteMany({ where: { countdownId: id } });
+      const today = this.today(user);
+      const currentTarget = dateKey(current.targetDate);
+      const nextTarget = dto.target_date ?? currentTarget;
+      const dateChanged = dto.target_date !== undefined && dto.target_date !== currentTarget;
+      const expires =
+        current.archivedAt === null &&
+        shouldAutoArchiveCountdown({
+          type: dto.type ?? current.type,
+          repeatRule: dto.repeat_rule ?? current.repeatRule,
+          targetDate: nextTarget,
+          today,
+          waivedTargetDate:
+            dateChanged || current.autoArchiveWaivedDate === null
+              ? null
+              : dateKey(current.autoArchiveWaivedDate),
+        });
+      if (expires) {
+        await tx.reminderDelivery.deleteMany({ where: { countdownId: id, status: 'scheduled' } });
+      }
       const row = await tx.countdown.update({
         where: { id },
         data: {
@@ -131,13 +157,15 @@ export class CountdownsService {
             : { showInSmartList: dto.show_in_smart_list }),
           ...(dto.pinned === undefined ? {} : { pinned: dto.pinned }),
           ...(dto.sort_order === undefined ? {} : { sortOrder: dto.sort_order }),
+          ...(dateChanged ? { autoArchiveWaivedDate: null } : {}),
+          ...(expires ? { archivedAt: new Date() } : {}),
           ...(dto.reminders === undefined
             ? {}
             : { reminders: { create: dto.reminders.map(reminderData) } }),
         },
         include: { reminders: true },
       });
-      const body = this.toJson(row, this.today(user), user.timeZone);
+      const body = this.toJson(row, today, user.timeZone);
       await this.events.record(tx, actorOf(user), {
         type: DomainEvent.countdownUpdated,
         entityType: 'countdown',
@@ -146,19 +174,34 @@ export class CountdownsService {
         data: asJson({ countdown: body }),
         previous: asJson({ title: current.title }),
       });
+      if (expires) await this.recordExpiry(tx, actorOf(user), row, today, user.timeZone);
       return body;
     });
   }
 
   async archive(user: AuthUser, id: string, archived: boolean): Promise<CountdownResponseDto> {
     return this.prisma.$transaction(async (tx) => {
-      await this.require(tx, user.id, id);
+      const current = await this.require(tx, user.id, id);
       if (archived) {
         await tx.reminderDelivery.deleteMany({ where: { countdownId: id, status: 'scheduled' } });
       }
+      const today = this.today(user);
+      const waiver = archived
+        ? undefined
+        : autoArchiveWaiverForUnarchive({
+            type: current.type,
+            repeatRule: current.repeatRule,
+            targetDate: dateKey(current.targetDate),
+            today,
+          });
       const row = await tx.countdown.update({
         where: { id },
-        data: { archivedAt: archived ? new Date() : null },
+        data: {
+          archivedAt: archived ? new Date() : null,
+          ...(waiver === undefined
+            ? {}
+            : { autoArchiveWaivedDate: waiver === null ? null : dateValue(waiver) }),
+        },
         include: { reminders: true },
       });
       const body = this.toJson(row, this.today(user), user.timeZone);
@@ -215,6 +258,15 @@ export class CountdownsService {
   ): Promise<CountdownResponseDto> {
     this.validate(dto);
     const type = dto.type ?? 'countdown';
+    const repeatRule =
+      dto.repeat_rule ?? (type === 'anniversary' || type === 'birthday' ? 'yearly' : 'none');
+    const today = this.today(user);
+    const expires = countdownExpiresWithoutRepeat({
+      type,
+      repeatRule,
+      targetDate: dto.target_date,
+      today,
+    });
     const row = await tx.countdown.create({
       data: {
         ownerId: user.id,
@@ -223,17 +275,17 @@ export class CountdownsService {
         type,
         emoji: blankToNull(dto.emoji),
         color: dto.color ?? null,
-        repeatRule:
-          dto.repeat_rule ?? (type === 'anniversary' || type === 'birthday' ? 'yearly' : 'none'),
+        repeatRule,
         dayMode: dto.day_mode ?? 'standard',
         notes: blankToNull(dto.notes),
         showInSidebar: dto.show_in_sidebar ?? true,
         showInSmartList: dto.show_in_smart_list ?? true,
+        archivedAt: expires ? new Date() : null,
         reminders: { create: (dto.reminders ?? []).map(reminderData) },
       },
       include: { reminders: true },
     });
-    const body = this.toJson(row, this.today(user), user.timeZone);
+    const body = this.toJson(row, today, user.timeZone);
     await this.events.record(tx, actorOf(user), {
       type: DomainEvent.countdownCreated,
       entityType: 'countdown',
@@ -242,7 +294,72 @@ export class CountdownsService {
       data: asJson({ countdown: body }),
       previous: null,
     });
+    if (expires) await this.recordExpiry(tx, actorOf(user), row, today, user.timeZone);
     return body;
+  }
+
+  /** Archives non-repeating countdowns whose date has passed. Safe to run every tick. */
+  async archiveExpired(now: Date): Promise<number> {
+    const rows = await this.prisma.countdown.findMany({
+      where: { deletedAt: null, archivedAt: null, type: 'countdown', repeatRule: 'none' },
+      include: { reminders: true, owner: { select: { timeZone: true } } },
+    });
+    let archived = 0;
+    for (const row of rows) {
+      const today = calendarDate(now.toISOString(), row.owner.timeZone);
+      if (today === null) continue;
+      if (
+        !shouldAutoArchiveCountdown({
+          type: row.type,
+          repeatRule: row.repeatRule,
+          targetDate: dateKey(row.targetDate),
+          today,
+          waivedTargetDate:
+            row.autoArchiveWaivedDate === null ? null : dateKey(row.autoArchiveWaivedDate),
+        })
+      ) {
+        continue;
+      }
+      const did = await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.countdown.updateMany({
+          where: { id: row.id, archivedAt: null, deletedAt: null },
+          data: { archivedAt: now },
+        });
+        if (updated.count === 0) return false;
+        await tx.reminderDelivery.deleteMany({
+          where: { countdownId: row.id, status: 'scheduled' },
+        });
+        const fresh = await tx.countdown.findFirst({
+          where: { id: row.id },
+          include: { reminders: true },
+        });
+        if (fresh === null) return false;
+        await this.recordExpiry(tx, automation(row.ownerId), fresh, today, row.owner.timeZone);
+        return true;
+      });
+      if (did) archived += 1;
+    }
+    return archived;
+  }
+
+  private async recordExpiry(
+    tx: Tx,
+    actor: EventActor,
+    row: Row,
+    today: string,
+    timeZone: string,
+  ): Promise<void> {
+    await this.events.record(tx, actor, {
+      type: DomainEvent.countdownArchived,
+      entityType: 'countdown',
+      entityId: row.id,
+      action: 'updated',
+      data: asJson({
+        reason: 'expired_without_repeat',
+        countdown: this.toJson(row, today, timeZone),
+      }),
+      previous: null,
+    });
   }
 
   private async require(tx: Tx | PrismaService, ownerId: string, id: string): Promise<Row> {
@@ -334,6 +451,10 @@ export class CountdownsService {
         'multiple_constant_reminders',
       );
   }
+}
+
+function automation(ownerId: string): EventActor {
+  return { ownerId, actorId: ownerId, actorKind: 'automation', tokenId: null };
 }
 
 function reminderData(reminder: { offset_days: number; constant?: boolean }) {

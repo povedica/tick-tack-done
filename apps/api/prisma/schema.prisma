@@ -950,6 +950,7 @@ model Countdown {
   pinned          Boolean           @default(false)
   sortOrder       Int               @default(0) @map("sort_order")
   archivedAt      DateTime?         @map("archived_at") @db.Timestamptz(6)
+  autoArchiveWaivedDate DateTime?   @map("auto_archive_waived_date") @db.Date
   createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt       DateTime?         @map("deleted_at") @db.Timestamptz(6)
